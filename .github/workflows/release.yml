@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install root dependencies
@@ -55,6 +55,26 @@ jobs:
         run: |
           npm run build-app
           npx electron-builder --win --x64 --publish never
+
+      - name: Verify packaged executable icon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          function Get-IconHash([string]$path) {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $path).Path)
+            if (-not $icon) { throw "Unable to extract executable icon from $path" }
+            $stream = New-Object System.IO.MemoryStream
+            $icon.ToBitmap().Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            [Convert]::ToHexString($sha.ComputeHash($stream.ToArray()))
+          }
+          $productName = (Get-Content package.json | ConvertFrom-Json).build.productName
+          $appExe = Join-Path 'dist-electron/win-unpacked' "$productName.exe"
+          $stockIcon = Get-IconHash 'node_modules/electron/dist/electron.exe'
+          $appIcon = Get-IconHash $appExe
+          if ($stockIcon -eq $appIcon) { throw 'Packaged app still has the stock Electron executable icon' }
+          Write-Host "PASS: packaged executable embeds a non-default application icon ($appIcon)"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4

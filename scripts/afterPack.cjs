@@ -24,13 +24,14 @@ module.exports = async function afterPack(context) {
   const rcedit = rceditPaths.find(p => fs.existsSync(p));
 
   if (!rcedit) {
-    console.warn('[afterPack] rcedit not found — skipping icon embed');
-    return;
+    throw new Error('[afterPack] rcedit not found; refusing to package an executable without the app icon');
   }
 
   if (!fs.existsSync(exePath)) {
-    console.warn('[afterPack] exe not found at', exePath);
-    return;
+    throw new Error('[afterPack] packaged executable not found at ' + exePath);
+  }
+  if (!fs.existsSync(icoPath)) {
+    throw new Error('[afterPack] application icon not found at ' + icoPath);
   }
 
   console.log('[afterPack] Embedding icon into', path.basename(exePath));

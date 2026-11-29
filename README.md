@@ -4,6 +4,8 @@ A Windows desktop time-tracking application built with Electron, Express, and Re
 
 Download the Windows x64 installer from the [latest TimeTrack release](https://github.com/anndunkin/timetrack-app/releases/latest). Run the installer to install or update TimeTrack. Your existing database stays in place.
 
+**Current release: v1.5.1**
+
 ---
 
 ## Dependency modernization (v1.3.4)
@@ -62,7 +64,7 @@ npm run make
 The installer will be produced at:
 
 ```
-dist-electron\TimeTrack Setup 1.5.0.exe
+dist-electron\TimeTrack Setup 1.5.1.exe
 ```
 
 Double-click it to install on any Windows 10 / 11 x64 machine. The installer creates Desktop and Start Menu shortcuts.
