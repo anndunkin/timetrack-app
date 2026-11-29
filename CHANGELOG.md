@@ -4,12 +4,18 @@ All notable changes to TimeTrack are documented here.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-29
+
 ### Security
 - Added Electron Builder's `minimatch` 11.0.1 override and a `postcss-selector-parser` 6.1.5 override in the nested app; preserved the existing `keyv` and `cacheable-request` pins.
 - Updated the release workflow to Node.js 22 to match the Electron toolchain's declared runtime.
 
 ### Changed
 - Refreshed the outdated nested-app UI/data dependencies with in-range patch and minor updates. Kept `pdfkit` at 0.19.1 because the previously observed 0.20.x runtime crash has not been resolved.
+- Make the Windows release fail rather than publish if the custom icon cannot be embedded in the packaged executable.
+
+### Documentation
+- Updated the README release version and installer filename.
 
 ### Validation
 - Both package roots report zero audit vulnerabilities. The nested app's TypeScript check and production build pass; no automated test script is defined.
