@@ -197,6 +197,7 @@ The trade-off is that `sql.js` loads the entire database into memory on open and
    - **Vite** to bundle the React frontend → `app/dist/public/`
    - **esbuild** to bundle the Express server → `app/dist/index.cjs`
    - Copies `sql-wasm.wasm` into `app/dist/` alongside the server bundle
+   - Copies PDFKit and its production dependency closure into `app/dist/node_modules/` so its font and Unicode data remain package-relative in the CommonJS server build
 2. **`electron-builder --win --x64`** — packages Electron + the compiled app into an NSIS `.exe` installer
 
 The `asarUnpack` setting in `package.json` ensures `app/dist/**/*` (including the WASM file) is extracted from the asar archive so the server can read it at runtime:

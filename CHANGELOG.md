@@ -8,11 +8,11 @@ All notable changes to TimeTrack are documented here.
 
 ### Changed
 - Updated `@hookform/resolvers` to 7.0.10, `lucide-react` to 1.84.0, `recharts` to 3.11.3, and PDFKit to 0.21.0.
-- Changed the nested app install step to reproducible `npm ci`, pinned GitHub Actions to verified release commit SHAs, and added a Windows API smoke test for bundled PDF output.
-- The PDFKit update is specifically covered by the runtime test because an earlier 0.20.x release had a documented bundler/runtime failure.
+- Changed the nested app install step to reproducible `npm ci`, pinned GitHub Actions to verified release commit SHAs, and added a Windows API smoke test for PDF output.
+- Keep PDFKit and its production dependency closure in `app/dist/node_modules` rather than inlining it into the CommonJS server bundle, preserving module-relative font and Unicode data on Windows.
 
 ### Validation
-- Both package roots report zero npm audit vulnerabilities. Windows PDF generation, build, installer, icon, install/launch/repair, and uninstall checks are configured to run on the pull request.
+- Both package roots report zero npm audit vulnerabilities. Windows PDF generation, build, installer, icon, install/launch/repair, and uninstall checks run on the pull request.
 
 ## [1.5.1] - 2026-11-29
 
