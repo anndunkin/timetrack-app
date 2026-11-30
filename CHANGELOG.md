@@ -4,6 +4,16 @@ All notable changes to TimeTrack are documented here.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-11-29
+
+### Changed
+- Updated `@hookform/resolvers` to 7.0.10, `lucide-react` to 1.84.0, `recharts` to 3.11.3, and PDFKit to 0.21.0.
+- Changed the nested app install step to reproducible `npm ci`, pinned GitHub Actions to verified release commit SHAs, and added a Windows API smoke test for bundled PDF output.
+- The PDFKit update is specifically covered by the runtime test because an earlier 0.20.x release had a documented bundler/runtime failure.
+
+### Validation
+- Both package roots report zero npm audit vulnerabilities. Windows PDF generation, build, installer, icon, install/launch/repair, and uninstall checks are configured to run on the pull request.
+
 ## [1.5.1] - 2026-11-29
 
 ### Security
@@ -11,7 +21,7 @@ All notable changes to TimeTrack are documented here.
 - Updated the release workflow to Node.js 22 to match the Electron toolchain's declared runtime.
 
 ### Changed
-- Refreshed the outdated nested-app UI/data dependencies with in-range patch and minor updates. Kept `pdfkit` at 0.19.1 because the previously observed 0.20.x runtime crash has not been resolved.
+- Refreshed the outdated nested-app UI/data dependencies with in-range patch and minor updates. Kept `pdfkit` at 0.19.1 because the previously observed 0.20.x runtime crash had not been resolved at that time.
 - Make the Windows release fail rather than publish if the custom icon cannot be embedded in the packaged executable.
 
 ### Documentation
