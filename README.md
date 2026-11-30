@@ -4,7 +4,7 @@ A Windows desktop time-tracking application built with Electron, Express, and Re
 
 Download the Windows x64 installer from the [latest TimeTrack release](https://github.com/anndunkin/timetrack-app/releases/latest). Run the installer to install or update TimeTrack. Your existing database stays in place.
 
-**Current release: v1.5.1**
+**Current release: v1.5.2**
 
 ---
 
@@ -57,14 +57,14 @@ Download the Windows x64 installer from the [latest TimeTrack release](https://g
 Open **Command Prompt** or **PowerShell** in this folder and run:
 
 ```bat
-npm install
+npm ci
 npm run make
 ```
 
 The installer will be produced at:
 
 ```
-dist-electron\TimeTrack Setup 1.5.1.exe
+dist-electron\TimeTrack Setup 1.5.2.exe
 ```
 
 Double-click it to install on any Windows 10 / 11 x64 machine. The installer creates Desktop and Start Menu shortcuts.
@@ -122,7 +122,7 @@ To relocate quickly, copy the folder (excluding `node_modules` and `dist-electro
 
 ### Node.js version
 
-TimeTrack was developed and tested on **Node.js v24**. The bundled Electron runtime ships its own Node (v20), so the host Node version does not affect the installed app — only the build tooling.
+TimeTrack was developed and tested on **Node.js v24**. Electron 43.8.13 ships its own Node.js v24.22.3 runtime, so the host Node version does not affect the installed app; it is used only by the build tooling.
 
 ### "index.js does not exist" / asar entry point error
 
@@ -197,6 +197,7 @@ The trade-off is that `sql.js` loads the entire database into memory on open and
    - **Vite** to bundle the React frontend → `app/dist/public/`
    - **esbuild** to bundle the Express server → `app/dist/index.cjs`
    - Copies `sql-wasm.wasm` into `app/dist/` alongside the server bundle
+   - Copies PDFKit and its production dependency closure into `app/dist/node_modules/` so its font and Unicode data remain package-relative in the CommonJS server build
 2. **`electron-builder --win --x64`** — packages Electron + the compiled app into an NSIS `.exe` installer
 
 The `asarUnpack` setting in `package.json` ensures `app/dist/**/*` (including the WASM file) is extracted from the asar archive so the server can read it at runtime:
@@ -212,7 +213,7 @@ The `asarUnpack` setting in `package.json` ensures `app/dist/**/*` (including th
 To run the app directly without building an installer:
 
 ```bat
-npm install
+npm ci
 npm run build-app
 npm start
 ```
@@ -350,6 +351,7 @@ python3 test_suite.py        # 206 checks: functionality and security, including
 
 | Tag | Description |
 |-----|-------------|
+| v1.5.2 | Security refresh: reporting dependencies, PDFKit 0.21.0, reproducible nested installs, and pinned CI actions |
 | v1.5.0 | **Search** page and quick-search bar across entries, organizations, departments, projects and recurring tasks; all organization, department and project dropdowns sorted A to Z |
 | v1.4.5 | Log Time organization dropdown sorts names A to Z; History filtering is unchanged |
 | v1.4.4 | Restored readable sidebar colors |

@@ -1,6 +1,6 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile, copyFile, mkdir, readdir } from "fs/promises";
+import { rm, readFile, copyFile, mkdir, cp } from "fs/promises";
 import { createRequire } from "module";
 import path from "path";
 
@@ -8,7 +8,6 @@ import path from "path";
 // sql.js must be bundled so its JS is included in the server bundle.
 const allowlist = [
   "sql.js",
-  "pdfkit",
   "axios",
   "cors",
   "date-fns",
@@ -77,24 +76,60 @@ async function buildAll() {
     process.exit(1); // Fail the build — the app won't work without the WASM
   }
 
-  // Copy pdfkit's AFM font metrics + ICC profile into dist/data/ so they are
-  // available at runtime next to index.cjs.  pdfkit reads these via
-  // fs.readFileSync(__dirname + '/data/...') — __dirname resolves to the
-  // dist/ directory in the installed app, so the files must be there.
+  // Keep PDFKit outside the CommonJS bundle. Its font and Unicode data use
+  // module-relative URLs, which esbuild cannot preserve when it inlines the
+  // package into a CommonJS file. Copy only PDFKit's production dependency
+  // closure under dist/node_modules so Node resolves each package and its data
+  // files from their original package-relative locations at runtime.
   try {
-    const req = createRequire(import.meta.url);
-    const pdfkitEntry = req.resolve("pdfkit");
-    // pdfkit main → .../pdfkit/js/pdfkit.js  →  data/ is a sibling of js/
-    const pdfkitDataDir = path.join(path.dirname(pdfkitEntry), "data");
-    const destDataDir   = path.join("dist", "data");
-    await mkdir(destDataDir, { recursive: true });
-    const files = await readdir(pdfkitDataDir);
-    for (const file of files) {
-      await copyFile(path.join(pdfkitDataDir, file), path.join(destDataDir, file));
+    const sourceNodeModules = path.resolve("node_modules");
+    const destNodeModules = path.resolve("dist/node_modules");
+    await rm(destNodeModules, { recursive: true, force: true });
+    await mkdir(destNodeModules, { recursive: true });
+    const copied = new Set<string>();
+
+    async function copyPackage(name: string, fromDir: string): Promise<void> {
+      const req = createRequire(path.join(fromDir, "package.json"));
+      const resolved = req.resolve(name);
+      let packageDir = path.dirname(resolved);
+      let metadata: { name?: string; dependencies?: Record<string, string> } | undefined;
+
+      while (packageDir.startsWith(`${sourceNodeModules}${path.sep}`)) {
+        try {
+          metadata = JSON.parse(
+            await readFile(path.join(packageDir, "package.json"), "utf-8")
+          );
+          if (metadata.name === name) break;
+        } catch {
+          // Keep walking up until the package root is found.
+        }
+        packageDir = path.dirname(packageDir);
+      }
+
+      if (!metadata || metadata.name !== name) {
+        throw new Error(`Could not locate the installed package root for ${name}`);
+      }
+
+      const source = path.resolve(packageDir);
+      if (copied.has(source)) return;
+      const relative = path.relative(sourceNodeModules, source);
+      if (relative.startsWith("..")) {
+        throw new Error(`Resolved ${name} outside node_modules: ${source}`);
+      }
+      const destination = path.join(destNodeModules, relative);
+      await mkdir(path.dirname(destination), { recursive: true });
+      await cp(source, destination, { recursive: true, force: true });
+      copied.add(source);
+
+      for (const dependency of Object.keys(metadata.dependencies ?? {})) {
+        await copyPackage(dependency, source);
+      }
     }
-    console.log(`copied ${files.length} pdfkit data files → dist/data/`);
+
+    await copyPackage("pdfkit", process.cwd());
+    console.log(`copied ${copied.size} PDFKit runtime packages → dist/node_modules/`);
   } catch (e) {
-    console.error("Could not copy pdfkit data files:", e);
+    console.error("Could not copy PDFKit runtime dependencies:", e);
     process.exit(1);
   }
 }

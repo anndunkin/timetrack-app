@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -15,10 +16,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -91,8 +92,104 @@ jobs:
           if ($sourceHash -ne $appHash) { throw "Packaged app icon does not match build/icon.ico (source: $sourceHash, app: $appHash)" }
           Write-Host "PASS: packaged executable icon matches build/icon.ico ($appHash)"
 
+      - name: Smoke test bundled PDF report generation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appDir = (Resolve-Path 'app').Path
+          $env:NODE_ENV = 'production'
+          $env:PORT = '5179'
+          $env:DB_PATH = Join-Path $env:RUNNER_TEMP 'timetrack-pdf-smoke.db'
+          $env:SQLJS_WASM_PATH = Join-Path $appDir 'dist'
+          $stdout = Join-Path $env:RUNNER_TEMP 'timetrack-pdf-smoke.out.log'
+          $stderr = Join-Path $env:RUNNER_TEMP 'timetrack-pdf-smoke.err.log'
+          $server = Start-Process -FilePath 'node' -ArgumentList 'dist/index.cjs' -WorkingDirectory $appDir -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $base = 'http://127.0.0.1:5179'
+            $ready = $false
+            for ($i = 0; $i -lt 45; $i++) {
+              if ($server.HasExited) { throw "TimeTrack server exited early. $((Get-Content $stderr -Raw -ErrorAction SilentlyContinue))" }
+              try {
+                Invoke-RestMethod "$base/api/organizations" | Out-Null
+                $ready = $true
+                break
+              } catch {
+                Start-Sleep -Seconds 2
+              }
+            }
+            if (-not $ready) { throw "TimeTrack API did not become ready. $((Get-Content $stderr -Raw -ErrorAction SilentlyContinue))" }
+            $org = Invoke-RestMethod -Uri "$base/api/organizations" -Method Post -ContentType 'application/json' -Body '{"name":"PDF Smoke Test","color":"#01696F"}'
+            $body = @{
+              orgId = [int]$org.id
+              year = 2026
+              month = 11
+              fields = @{
+                summary = $true
+                projectBreakdown = $true
+                departmentBreakdown = $true
+                dailyLog = $true
+                descriptions = $true
+                budgetComparison = $false
+              }
+              timeFormat = 'decimal'
+            } | ConvertTo-Json -Depth 5
+            $pdfPath = Join-Path $env:RUNNER_TEMP 'timetrack-report-smoke.pdf'
+            $response = Invoke-WebRequest -Uri "$base/api/report/monthly" -Method Post -ContentType 'application/json' -Body $body -OutFile $pdfPath -PassThru
+            if ($response.StatusCode -ne 200) { throw "PDF report returned HTTP $($response.StatusCode)" }
+            $bytes = [IO.File]::ReadAllBytes($pdfPath)
+            if ($bytes.Length -lt 1000 -or [Text.Encoding]::ASCII.GetString($bytes, 0, 5) -ne '%PDF-') {
+              throw "PDF output is invalid or too small ($($bytes.Length) bytes)"
+            }
+            Write-Host "PASS: bundled PDFKit generated a valid $($bytes.Length)-byte report"
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
+      - name: Smoke test installer install, launch, and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem 'dist-electron' -Filter '*Setup*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'Windows setup installer was not produced' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'TimeTrackSmoke'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Silent install failed with exit code $($install.ExitCode)" }
+          $appExe = Get-ChildItem $installDir -Filter '*.exe' -File | Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
+          if (-not $appExe) { throw 'Installed application executable was not found' }
+          $app = Start-Process -FilePath $appExe.FullName -ArgumentList @('--no-sandbox', '--disable-gpu') -PassThru
+          Start-Sleep -Seconds 8
+          $app.Refresh()
+          if ($app.HasExited -and $app.ExitCode -ne 0) { throw "Installed app exited with code $($app.ExitCode)" }
+          if (-not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F | Out-Null }
+          for ($i = 0; $i -lt 30; $i++) {
+            $app.Refresh()
+            if ($app.HasExited) { break }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $app.HasExited) { throw 'App process did not exit before repair' }
+          $removed = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              Remove-Item -LiteralPath $appExe.FullName -Force -ErrorAction Stop
+              $removed = $true
+              break
+            } catch {
+              Start-Sleep -Seconds 1
+            }
+          }
+          if (-not $removed) { throw 'Could not remove application executable after app exit' }
+          $repair = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($repair.ExitCode -ne 0) { throw "Installer repair failed with exit code $($repair.ExitCode)" }
+          if (-not (Test-Path $appExe.FullName)) { throw 'Installer repair did not restore the application executable' }
+          $uninstaller = Get-ChildItem $installDir -Filter 'Uninstall*.exe' -File | Select-Object -First 1
+          if (-not $uninstaller) { throw 'Installed uninstaller was not found' }
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($remove.ExitCode)" }
+          if (Test-Path $appExe.FullName) { throw 'Application executable remains after uninstall' }
+          Write-Host 'PASS: installer install, application launch, and uninstall'
+
       - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TimeTrack-windows-installer
           path: dist-electron/*.exe
@@ -100,6 +197,6 @@ jobs:
 
       - name: Attach installer to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: dist-electron/*.exe
