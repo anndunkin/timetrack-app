@@ -1,5 +1,5 @@
 """
-TimeTrack v1.5.0 — Full Functionality + Security Test Suite
+TimeTrack — Full Functionality + Security Test Suite
 Run against a live server with an isolated disposable database on port 5001,
 or set TEST_BASE_URL to the test server URL.
 """
@@ -56,7 +56,7 @@ def api(method, path, body=None):
 
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n══════════════════════════════════════════════════")
-print("  TimeTrack v1.5.0 — Functionality Tests")
+print("  TimeTrack — Functionality Tests")
 print("══════════════════════════════════════════════════\n")
 
 # ── 1. SETTINGS ─────────────────────────────────────────────────────────────
@@ -408,37 +408,7 @@ s, b, h = req_bytes("POST", "/api/report/monthly",
     {"orgId":OID1,"start":"2025-01-01","fields":REPORT_FIELDS})
 ft("Report with only start (no end) rejected (400)", s == 400)
 
-# ── 7. ORG EXPORT ─────────────────────────────────────────────────────────────
-print("\n── 7. Org Export ──")
-EPATH = "/tmp/test-org-export.db"
-if os.path.exists(EPATH): os.remove(EPATH)
-_, ex, _ = api("POST", f"/api/organizations/{OID1}/export", {"path":EPATH})
-ft("Export returns ok=True",          ex.get("ok")==True)
-ft("Export file created on disk",     os.path.exists(EPATH))
-if os.path.exists(EPATH):
-    ft("Export file > 4 KB",          os.path.getsize(EPATH)>4096)
-    conn = sqlite3.connect(EPATH)
-    ex_orgs    = conn.execute("SELECT id FROM organizations").fetchall()
-    ex_depts   = conn.execute("SELECT id FROM departments").fetchall()
-    ex_proj    = conn.execute("SELECT id FROM projects").fetchall()
-    ex_entries = conn.execute("SELECT organization_id FROM time_entries").fetchall()
-    ex_recur   = conn.execute("SELECT id FROM recurring_tasks").fetchall()
-    conn.close()
-    ft("Export contains exactly 1 org",     len(ex_orgs)==1)
-    ft("Export org id = OID1",              ex_orgs[0][0]==OID1)
-    ft("Export contains org1 departments",  len(ex_depts)>=1)
-    ft("Export contains projects",          len(ex_proj)>=1)
-    ft("Export entries all belong to org1", all(r[0]==OID1 for r in ex_entries))
-    ft("Export excludes org2 entries",      not any(r[0]==OID2 for r in ex_entries))
-    ft("Export contains recurring tasks",   len(ex_recur)>=1)
-    print(f"  [INFO] Export: {len(ex_orgs)} org, {len(ex_depts)} depts, "
-          f"{len(ex_proj)} projs, {len(ex_entries)} entries, {len(ex_recur)} recurring")
-else:
-    for lbl in ["Export file > 4 KB","Export contains exactly 1 org","Export org id = OID1",
-                "Export contains org1 departments","Export contains projects",
-                "Export entries all belong to org1","Export excludes org2 entries",
-                "Export contains recurring tasks"]:
-        ft(lbl, False, "file not created")
+# ── 7. ORG EXPORT: covered by scripts/test-desktop.cjs (not an HTTP route since v1.5.4)
 
 # ── 8. DELETES ────────────────────────────────────────────────────────────────
 print("\n── 8. Delete Operations ──")
@@ -487,7 +457,7 @@ api("DELETE", f"/api/time-entries/{DB}")
 
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n══════════════════════════════════════════════════")
-print("  TimeTrack v1.2.1 — Security Tests")
+print("  TimeTrack — Security Tests")
 print("══════════════════════════════════════════════════\n")
 
 _, _, HDR = req("GET", "/api/organizations")
@@ -508,26 +478,58 @@ _, hall, _ = req("GET", "/api/organizations")
 for o in (hall if isinstance(hall,list) else []):
     if o.get("name")=="HdrTest": req("DELETE", f"/api/organizations/{o['id']}")
 
-# ── B. PATH TRAVERSAL ─────────────────────────────────────────────────────────
-print("\n── B. Path Traversal Validation ──")
-for bad in ["../../../etc/passwd.db","..\\..\\evil.db","/tmp/valid/../../../etc/passwd.db",
-            "not-a-db.txt",""]:
-    s, _, _ = req("POST", "/api/files/switch", {"path":bad})
-    st(f"files/switch rejects '{bad[:30]}'", s==400)
-for bad in ["../evil.db","C:\\Windows\\system32\\evil.db"]:
-    s, _, _ = req("POST", "/api/files/save-as", {"path":bad})
-    st(f"files/save-as rejects '{bad}'", s==400)
+# ── B. FILE COMMANDS ARE NOT REACHABLE OVER HTTP ─────────────────────────────
+print("\n── B. File Commands Not Reachable Over HTTP ──")
+import tempfile
+_probe = os.path.join(tempfile.gettempdir(), "timetrack-http-probe.db")
+if os.path.exists(_probe): os.remove(_probe)
+for route in ["/api/files/switch", "/api/files/save-as", f"/api/organizations/{OID1}/export"]:
+    s, _, _ = req("POST", route, {"path":_probe})
+    st(f"{route} does not exist", s==404, str(s))
+st("No file was written", not os.path.exists(_probe))
 
-# ── C. EXPORT PATH VALIDATION ─────────────────────────────────────────────────
-print("\n── C. Export Path Validation ──")
-s, _, _ = req("POST", f"/api/organizations/{OID1}/export", {"path":"../evil.db"})
-st("Export rejects traversal path",   s==400)
-s, _, _ = req("POST", f"/api/organizations/{OID1}/export", {"path":"noextension"})
-st("Export rejects non-.db path",     s==400)
-s, _, _ = req("POST", f"/api/organizations/{OID1}/export", {})
-st("Export rejects missing path",     s==400)
-s, _, _ = req("POST", "/api/organizations/99999/export", {"path":"/tmp/ghost.db"})
-st("Export rejects nonexistent org",  s in (400,404,500))
+# ── C. REQUESTS FROM OTHER WEBSITES ───────────────────────────────────────────
+print("\n── C. Requests From Other Websites ──")
+import http.client
+from urllib.parse import urlsplit
+_u = urlsplit(BASE)
+def raw(method, path, headers, body=None):
+    """Send exactly these headers, including Host."""
+    c = http.client.HTTPConnection(_u.hostname, _u.port, timeout=10)
+    c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+    data = body.encode() if body is not None else None
+    if data is not None: headers = {**headers, "Content-Length":str(len(data))}
+    for k, v in headers.items(): c.putheader(k, v)
+    c.endheaders(data)
+    r = c.getresponse(); r.read(); c.close()
+    return r.status
+OWN  = f"127.0.0.1:{_u.port}"
+JS   = {"Content-Type":"application/json"}
+FORM = {"Content-Type":"application/x-www-form-urlencoded"}
+EVIL = '{"name":"CrossSite","color":"#aaa"}'
+def blocked(label, status, *args):
+    got = raw(*args); st(label, got==status, f"got {got}")
+blocked("Foreign Host rejected (read)",         403, "GET",  "/api/organizations", {"Host":"evil.example"})
+blocked("Foreign Host rejected (page)",         403, "GET",  "/", {"Host":"evil.example"})
+blocked("Foreign Host with our port rejected",  403, "GET",  "/api/organizations", {"Host":f"evil.example:{_u.port}"})
+blocked("Our address, wrong port rejected",     403, "GET",  "/api/organizations", {"Host":"127.0.0.1:1"})
+blocked("Foreign Origin rejected",              403, "POST", "/api/organizations", {"Host":OWN,"Origin":"https://evil.example",**JS}, EVIL)
+blocked("Origin 'null' rejected",               403, "POST", "/api/organizations", {"Host":OWN,"Origin":"null",**JS}, EVIL)
+blocked("Other local app's Origin rejected",    403, "POST", "/api/organizations", {"Host":OWN,"Origin":"http://127.0.0.1:1",**JS}, EVIL)
+blocked("Foreign Origin rejected without body", 403, "POST", "/api/recurring/run", {"Host":OWN,"Origin":"https://evil.example","Content-Length":"0"})
+blocked("Foreign Origin DELETE rejected",       403, "DELETE", f"/api/organizations/{OID1}", {"Host":OWN,"Origin":"https://evil.example"})
+blocked("Sec-Fetch-Site: cross-site rejected",  403, "GET",  "/api/organizations", {"Host":OWN,"Sec-Fetch-Site":"cross-site"})
+blocked("Sec-Fetch-Site: same-site rejected",   403, "GET",  "/api/organizations", {"Host":OWN,"Sec-Fetch-Site":"same-site"})
+blocked("Mixed-case /API path also checked",    403, "GET",  "/API/organizations", {"Host":OWN,"Origin":"https://evil.example"})
+blocked("Form post rejected",                   415, "POST", "/api/organizations", {"Host":OWN,**FORM}, "name=CrossSite&color=%23aaa")
+blocked("text/plain post rejected",             415, "POST", "/api/organizations", {"Host":OWN,"Content-Type":"text/plain"}, EVIL)
+blocked("Post without a content type rejected", 415, "POST", "/api/organizations", {"Host":OWN}, EVIL)
+st("Nothing was created by rejected requests",
+   not any(o["name"]=="CrossSite" for o in req("GET","/api/organizations")[1]))
+blocked("App's own Origin accepted",            200, "GET",  "/api/organizations", {"Host":OWN,"Origin":f"http://{OWN}","Sec-Fetch-Site":"same-origin"})
+blocked("localhost accepted",                   200, "GET",  "/api/organizations", {"Host":f"localhost:{_u.port}"})
+blocked("Unknown API address is a 404",         404, "GET",  "/api/no-such-thing", {"Host":OWN})
+st("X-Powered-By header absent", "X-Powered-By" not in HDR)
 
 # ── D. INPUT VALIDATION ───────────────────────────────────────────────────────
 print("\n── D. Input Validation ──")
@@ -715,7 +717,7 @@ if all_failed:
     for r, kind in all_failed:
         print(f"    [{kind}] ✗ {r[1]}: {r[2]}")
 
-with open("/tmp/test_results.json","w") as f:
+with open(os.path.join(tempfile.gettempdir(),"test_results.json"),"w") as f:
     json.dump({"functionality":{"passed":fp,"failed":ff,"total":ft_total},
                "security":{"passed":sp,"failed":sf,"total":st_total},
                "func_details":func_results,"sec_details":sec_results}, f)

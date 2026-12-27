@@ -4,6 +4,20 @@ All notable changes to TimeTrack are documented here.
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-27
+
+### Security
+- Fixed: a website open in a browser on the same computer could send commands to TimeTrack while it was running, including creating or replacing `.db` files and adding data. The local server now refuses requests addressed to another host name or sent by another site or local app, and accepts only JSON.
+- Opening, saving and exporting database files no longer goes through the local web server. The desktop window calls those functions directly, with the file you chose in the Windows dialog.
+
+### Fixed
+- If a file cannot be opened, TimeTrack shows an error and keeps using the previous file. Before, it could list the new file as open when it was not.
+- Unknown API addresses return an error instead of the home page.
+
+### Validation
+- Added `scripts/test-desktop.cjs`, which runs the real desktop app and tests the File menu, organization export and requests from another website.
+- Windows builds now run both test suites and test an upgrade from 1.5.3.
+
 ### CI
 - Test installers built by GitHub are uploaded only on manual runs, kept for 1 day at most, and deleted when a newer one replaces them or a release is published. Release downloads are unchanged.
 

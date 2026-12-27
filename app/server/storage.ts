@@ -50,9 +50,26 @@ export async function initDb(): Promise<void> {
 /** Switch to a different database file at runtime. Flushes current DB first. */
 export async function switchDb(newPath: string): Promise<void> {
   flushSync(); // save current DB before switching
-  if (db) { try { db.close(); } catch (_) {} }
-  DB_PATH = path.resolve(newPath);
-  await loadDb(DB_PATH);
+  await openOrRestore(path.resolve(newPath));
+}
+
+/**
+ * Make `newPath` the active database. If it cannot be opened (for example, it
+ * is not a TimeTrack file), go back to the previous one so that later changes
+ * are never written to the wrong file.
+ */
+async function openOrRestore(newPath: string): Promise<void> {
+  const previousPath = DB_PATH;
+  try { db?.close(); } catch (_) {}
+  try {
+    DB_PATH = newPath;
+    await loadDb(newPath);
+  } catch (err) {
+    try { db?.close(); } catch (_) {}
+    DB_PATH = previousPath;
+    await loadDb(previousPath);
+    throw err;
+  }
 }
 
 /**
@@ -68,9 +85,7 @@ export async function saveAsDb(newPath: string): Promise<void> {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(DB_PATH, resolved);
   // Now switch the active DB to the copy
-  if (db) { try { db.close(); } catch (_) {} }
-  DB_PATH = resolved;
-  await loadDb(DB_PATH);
+  await openOrRestore(resolved);
 }
 
 /** Load (or create) a database file and run migrations. */
