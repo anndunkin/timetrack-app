@@ -1,6 +1,6 @@
 {
   "name": "rest-express",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "license": "MIT",
   "main": "dist/index.cjs",
   "type": "module",
@@ -88,9 +88,10 @@
     "tailwindcss": "^4.3.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "vite": "^8.3.7"
   },
   "overrides": {
-    "postcss-selector-parser": "6.1.5"
+    "postcss-selector-parser": "6.1.6",
+    "es-toolkit": "1.53.1"
   }
 }
