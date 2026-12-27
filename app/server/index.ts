@@ -3,6 +3,10 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { initDb } from "./storage";
+import { localRequestsOnly, jsonBodiesOnly } from "./local-guard";
+
+// Used by the Electron main process, which loads this bundle with require().
+export { fileOperations } from "./file-operations";
 
 const app = express();
 const httpServer = createServer(app);
@@ -13,15 +17,7 @@ declare module "http" {
   }
 }
 
-app.use(
-  express.json({
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
-    },
-  }),
-);
-
-app.use(express.urlencoded({ extended: false }));
+app.disable("x-powered-by");
 
 // Security headers — belt-and-suspenders for a localhost-only desktop app.
 // The most important ones: no-sniff, no-framing, and a tight CSP that blocks
@@ -35,6 +31,17 @@ app.use((_req, res, next) => {
   );
   next();
 });
+
+app.use(localRequestsOnly);
+app.use(jsonBodiesOnly);
+
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -78,6 +85,11 @@ app.use((req, res, next) => {
   await initDb();
 
   await registerRoutes(httpServer, app);
+
+  // Unknown API addresses are errors, not the app's home page.
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

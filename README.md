@@ -4,7 +4,7 @@ A Windows desktop time-tracking application built with Electron, Express, and Re
 
 Download the Windows x64 installer from the [latest TimeTrack release](https://github.com/anndunkin/timetrack-app/releases/latest). Run the installer to install or update TimeTrack. Your existing database stays in place.
 
-**Current release: v1.5.3**
+**Current release: v1.5.4**
 
 ---
 
@@ -64,7 +64,7 @@ npm run make
 The installer will be produced at:
 
 ```
-dist-electron\TimeTrack Setup 1.5.3.exe
+dist-electron\TimeTrack Setup 1.5.4.exe
 ```
 
 Double-click it to install on any Windows 10 / 11 x64 machine. The installer creates Desktop and Start Menu shortcuts.
@@ -280,7 +280,9 @@ timetracker-electron/
 ├── app/
 │   ├── server/
 │   │   ├── index.ts     ← Express app entry (initialises DB, registers routes)
-│   │   ├── routes.ts    ← REST API route handlers + /api/files/switch
+│   │   ├── routes.ts    ← REST API route handlers
+│   │   ├── local-guard.ts ← refuses requests from other websites
+│   │   ├── file-operations.ts ← open / save as / export, called by main.js (not HTTP)
 │   │   └── storage.ts   ← sql.js storage layer, DB migrations, switchDb()
 │   ├── client/
 │   │   └── src/
@@ -345,13 +347,20 @@ Start the production server against a disposable database and run the suite:
 ```
 cd app && npm run build
 DB_PATH=/tmp/test.db PORT=5001 NODE_ENV=production node dist/index.cjs
-python3 test_suite.py        # 206 checks: functionality and security, including search (v1.5.0)
+TEST_BASE_URL=http://127.0.0.1:5001 python3 test_suite.py   # 209 checks: functionality and security
+```
+
+Test the desktop app itself (File menu, export, requests from other websites). It uses a temporary profile, needs port 5000 free, and does not touch your data:
+
+```
+npx electron scripts/test-desktop.cjs
 ```
 
 ## Version history
 
 | Tag | Description |
 |-----|-------------|
+| v1.5.4 | Security fix: other websites can no longer send commands to the running app |
 | v1.5.3 | Security refresh: Electron 45, patched build tools and charting dependencies |
 | v1.5.2 | Security refresh: reporting dependencies, PDFKit 0.21.0, reproducible nested installs, and pinned CI actions |
 | v1.5.0 | **Search** page and quick-search bar across entries, organizations, departments, projects and recurring tasks; all organization, department and project dropdowns sorted A to Z |

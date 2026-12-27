@@ -18,6 +18,7 @@ const WASM_DIR     = path.join(APP_DIR, 'dist');
 
 let mainWindow = null;
 let serverStarted = false;
+let fileOperations = null; // open / save as / export, provided by the server bundle
 
 // ─── Data directory & file registry ──────────────────────────────────────────
 
@@ -109,7 +110,7 @@ function buildMenu() {
         checked: active && f.path === active.path,
         click: async () => {
           if (active && f.path === active.path) return; // already active
-          await doSwitch(f.path);
+          showFileError(await doSwitch(f.path));
         },
       });
     });
@@ -120,7 +121,7 @@ function buildMenu() {
     label: 'New File…',
     accelerator: 'CmdOrCtrl+N',
     click: async () => {
-      await doNewFile();
+      showFileError(await doNewFile());
     },
   });
 
@@ -128,7 +129,7 @@ function buildMenu() {
     label: 'Open File…',
     accelerator: 'CmdOrCtrl+O',
     click: async () => {
-      await doOpenFile();
+      showFileError(await doOpenFile());
     },
   });
 
@@ -136,7 +137,7 @@ function buildMenu() {
     label: 'Save As…',
     accelerator: 'CmdOrCtrl+Shift+S',
     click: async () => {
-      await doSaveAs();
+      showFileError(await doSaveAs());
     },
   });
 
@@ -170,27 +171,30 @@ function buildMenu() {
 
 // ─── File operation helpers (shared by IPC handlers and native menu) ──────────
 
+/** Menu commands have no page to report to, so show a failure in a dialog. */
+function showFileError(result) {
+  if (result?.error && !result.shown) {
+    dialog.showErrorBox('TimeTrack', `The file could not be used, so TimeTrack is still using the previous one.\n\n${result.error}`);
+  }
+}
+
 /**
- * Switch to an existing file by path. Updates registry, tells server, notifies renderer.
+ * Switch to an existing file by path. Updates registry, switches the server's database, notifies renderer.
  */
 async function doSwitch(filePath) {
   const registry = readRegistry();
   const idx = registry.findIndex(f => f.path === filePath);
   if (idx === -1) return { error: 'File not found in registry' };
 
-  const [chosen] = registry.splice(idx, 1);
-  registry.unshift(chosen);
-  writeRegistry(registry);
-
   try {
-    await fetch(`http://127.0.0.1:${PORT}/api/files/switch`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: filePath }),
-    });
+    await fileOperations.switchTo(filePath);
   } catch (err) {
     return { error: err.message };
   }
+
+  const [chosen] = registry.splice(idx, 1);
+  registry.unshift(chosen);
+  writeRegistry(registry);
 
   buildMenu(); // refresh checkmarks
   notifyRenderer();
@@ -220,26 +224,22 @@ async function doNewFile() {
 
   if (fs.existsSync(filePath)) {
     dialog.showErrorBox('TimeTrack', `File already exists:\n${filePath}`);
-    return { error: 'File already exists' };
+    return { error: 'File already exists', shown: true };
   }
 
   // Derive display name from filename
   const name = path.basename(filePath, '.db');
   const entry = { name, path: filePath };
 
-  const registry = readRegistry();
-  registry.unshift(entry);
-  writeRegistry(registry);
-
   try {
-    await fetch(`http://127.0.0.1:${PORT}/api/files/switch`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: filePath }),
-    });
+    await fileOperations.switchTo(filePath);
   } catch (err) {
     return { error: err.message };
   }
+
+  const registry = readRegistry();
+  registry.unshift(entry);
+  writeRegistry(registry);
 
   buildMenu();
   notifyRenderer();
@@ -260,6 +260,13 @@ async function doOpenFile() {
   if (result.canceled || !result.filePaths.length) return { canceled: true };
 
   const filePath = result.filePaths[0];
+
+  try {
+    await fileOperations.switchTo(filePath);
+  } catch (err) {
+    return { error: err.message };
+  }
+
   const registry = readRegistry();
 
   const existing = registry.find(f => f.path === filePath);
@@ -276,16 +283,6 @@ async function doOpenFile() {
   }
 
   const active = readRegistry()[0];
-
-  try {
-    await fetch(`http://127.0.0.1:${PORT}/api/files/switch`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: filePath }),
-    });
-  } catch (err) {
-    return { error: err.message };
-  }
 
   buildMenu();
   notifyRenderer();
@@ -322,20 +319,12 @@ async function doSaveAs() {
   // Don't allow saving over the same file — that would be a no-op save, not Save As
   if (newPath === active.path) {
     dialog.showErrorBox('TimeTrack', 'The destination is the same as the current file.\nChoose a different name or folder.');
-    return { error: 'Same path' };
+    return { error: 'Same path', shown: true };
   }
 
   // Ask the server to copy+switch
   try {
-    const resp = await fetch(`http://127.0.0.1:${PORT}/api/files/save-as`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: newPath }),
-    });
-    if (!resp.ok) {
-      const body = await resp.json().catch(() => ({}));
-      return { error: body.error ?? 'Save As failed' };
-    }
+    await fileOperations.saveAs(newPath);
   } catch (err) {
     return { error: err.message };
   }
@@ -406,7 +395,7 @@ function startServer(dbPath) {
   process.env.SQLJS_WASM_PATH = WASM_DIR;
 
   try {
-    require(SERVER_ENTRY);
+    ({ fileOperations } = require(SERVER_ENTRY));
     console.log('[main] server bundle loaded, db:', dbPath);
   } catch (err) {
     dialog.showErrorBox('TimeTrack – Startup Error', `Failed to load server:\n${err.message}`);
@@ -444,20 +433,16 @@ ipcMain.handle('files:new', async (_event, name) => {
     return { error: `A file named "${safeName}.db" already exists in that folder.` };
   }
 
+  try {
+    await fileOperations.switchTo(filePath);
+  } catch (err) {
+    return { error: err.message };
+  }
+
   const registry = readRegistry();
   const entry = { name: name.trim(), path: filePath };
   registry.unshift(entry);
   writeRegistry(registry);
-
-  try {
-    await fetch(`http://127.0.0.1:${PORT}/api/files/switch`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: filePath }),
-    });
-  } catch (err) {
-    return { error: err.message };
-  }
 
   buildMenu();
   notifyRenderer();
@@ -472,7 +457,7 @@ ipcMain.handle('files:saveas', async () => doSaveAs());
 
 /**
  * Export all data for a single organization to a new .db file.
- * Shows a native Save dialog, then calls the server export route.
+ * Shows a native Save dialog, then exports to the chosen file.
  */
 ipcMain.handle('orgs:export', async (_event, orgId) => {
   const result = await dialog.showSaveDialog(mainWindow, {
@@ -487,20 +472,10 @@ ipcMain.handle('orgs:export', async (_event, orgId) => {
     : result.filePath + '.db';
 
   try {
-    console.log('[orgs:export] destPath:', destPath);
-    const resp = await fetch(`http://127.0.0.1:${PORT}/api/organizations/${orgId}/export`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: destPath }),
-    });
-    const body = await resp.json().catch(() => ({}));
-    console.log('[orgs:export] server response:', resp.status, JSON.stringify(body));
-    if (!resp.ok) {
-      return { error: body.error ?? 'Export failed' };
-    }
+    await fileOperations.exportOrganization(Number(orgId), destPath);
     return { ok: true, path: destPath };
   } catch (err) {
-    console.error('[orgs:export] fetch error:', err);
+    console.error('[orgs:export] error:', err);
     return { error: err.message };
   }
 });

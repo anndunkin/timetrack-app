@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { type Server } from "http";
-import { storage, switchDb, saveAsDb, exportOrgDb, runDueRecurrences } from "./storage";
+import { storage, runDueRecurrences } from "./storage";
 import { registerReportRoute } from "./reportRoute";
 import {
   insertOrganizationSchema,
@@ -248,59 +248,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
-    }
-  });
-
-  // -- Export org to standalone .db file --
-  app.post("/api/organizations/:id/export", (req, res) => {
-    const orgId = Number(req.params.id);
-    const { path: destPath } = req.body as { path?: string };
-    if (!destPath) return res.status(400).json({ error: "path is required" });
-    if (!isValidDbPath(destPath)) return res.status(400).json({ error: `Invalid database path: ${JSON.stringify(destPath)}` });
-    try {
-      exportOrgDb(orgId, destPath);
-      res.json({ ok: true, path: destPath });
-    } catch (err: any) {
-      res.status(500).json({ error: err?.message ?? "Export failed" });
-    }
-  });
-
-  // -- File switching (called by Electron main process IPC handlers) --
-  // Validate that the path ends with .db and contains no traversal sequences.
-  function isValidDbPath(p: unknown): p is string {
-    if (typeof p !== "string" || !p.trim()) return false;
-    const normalized = p.replace(/\\/g, "/");
-    if (normalized.includes("../") || normalized.includes("./")) return false;
-    if (!p.toLowerCase().endsWith(".db")) return false;
-    // Block Windows absolute paths pointing to sensitive system directories
-    const lower = normalized.toLowerCase();
-    const blockedDirs = ["/windows/", "/system32/", "/program files", "/programdata/"];
-    if (blockedDirs.some(d => lower.includes(d))) return false;
-    return true;
-  }
-
-  app.post("/api/files/switch", async (req, res) => {
-    const { path: dbPath } = req.body as { path?: string };
-    if (!dbPath) return res.status(400).json({ error: "path is required" });
-    if (!isValidDbPath(dbPath)) return res.status(400).json({ error: "Invalid database path" });
-    try {
-      await switchDb(dbPath);
-      res.json({ ok: true, path: dbPath });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message ?? "Failed to switch database" });
-    }
-  });
-
-  // -- Save As (copy current DB to new path and switch to it) --
-  app.post("/api/files/save-as", async (req, res) => {
-    const { path: newPath } = req.body as { path?: string };
-    if (!newPath) return res.status(400).json({ error: "path is required" });
-    if (!isValidDbPath(newPath)) return res.status(400).json({ error: "Invalid database path" });
-    try {
-      await saveAsDb(newPath);
-      res.json({ ok: true, path: newPath });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message ?? "Failed to save database" });
     }
   });
 

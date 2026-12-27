@@ -146,6 +146,34 @@ jobs:
             if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
+      - name: Run functionality and security tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:NODE_ENV = 'production'
+          $env:PORT = '5001'
+          $env:DB_PATH = Join-Path $env:RUNNER_TEMP 'timetrack-suite.db'
+          $env:TEST_BASE_URL = 'http://127.0.0.1:5001'
+          $env:PYTHONUTF8 = '1'
+          $server = Start-Process -FilePath 'node' -ArgumentList 'dist/index.cjs' -WorkingDirectory (Resolve-Path 'app').Path -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'suite.out.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'suite.err.log')
+          try {
+            for ($i = 0; $i -lt 45; $i++) {
+              try { Invoke-RestMethod "$env:TEST_BASE_URL/api/organizations" | Out-Null; break } catch { Start-Sleep -Seconds 1 }
+            }
+            python test_suite.py
+            if ($LASTEXITCODE -ne 0) { throw 'Test suite failed' }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
+      - name: Test the desktop app
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          [ -f node_modules/electron/dist/electron.exe ] || node node_modules/electron/install.js
+          node_modules/electron/dist/electron.exe --no-sandbox --disable-gpu scripts/test-desktop.cjs 2>&1 | tee "$RUNNER_TEMP/desktop.log"
+          grep -q 'ALL DESKTOP TESTS PASSED' "$RUNNER_TEMP/desktop.log"
+
       - name: Smoke test installer install, launch, and uninstall
         shell: pwsh
         run: |
@@ -188,6 +216,67 @@ jobs:
           if ($remove.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($remove.ExitCode)" }
           if (Test-Path $appExe.FullName) { throw 'Application executable remains after uninstall' }
           Write-Host 'PASS: installer install, application launch, and uninstall'
+
+      - name: Test that an upgrade from 1.5.3 keeps saved data
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $from = '1.5.3'
+          $base = 'http://127.0.0.1:5000'
+          $uninstallKeys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          function Get-Installed { @(Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'TimeTrack*' }) }
+          function Install-Setup([string]$path, [string]$version) {
+            $p = Start-Process -FilePath $path -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Install of $version failed with exit code $($p.ExitCode)" }
+            $found = Get-Installed
+            if ($found.Count -ne 1 -or $found[0].DisplayVersion -ne $version) { throw "Expected one install at $version, found: $($found.DisplayVersion -join ', ')" }
+            if ($found[0].UninstallString -notmatch '^"?(.+?\.exe)') { throw "Unreadable uninstall entry: $($found[0].UninstallString)" }
+            $exe = Join-Path (Split-Path $Matches[1]) 'TimeTrack.exe'
+            if (-not (Test-Path $exe)) { throw "Installed app not found at $exe" }
+            Write-Host "Installed $version at $exe"
+            $exe
+          }
+          function Start-App([string]$exe) {
+            Start-Process -FilePath $exe -ArgumentList '--no-sandbox', '--disable-gpu' | Out-Null
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try { Invoke-RestMethod "$base/api/settings" -TimeoutSec 3 | Out-Null; return } catch { }
+            }
+            throw "App server did not start: $exe"
+          }
+          function Stop-App {
+            Get-Process -Name 'TimeTrack' -ErrorAction SilentlyContinue | Stop-Process -Force
+            for ($i = 0; $i -lt 30 -and (Get-Process -Name 'TimeTrack' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
+          }
+          function Get-Data { ('organizations', 'departments', 'projects', 'time-entries', 'recurring', 'settings' | ForEach-Object { Invoke-RestMethod "$base/api/$_" | ConvertTo-Json -Depth 10 }) -join "`n" }
+          function Add-Record([string]$route, [hashtable]$body) { Invoke-RestMethod "$base/api/$route" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json) }
+
+          $old = Join-Path $env:RUNNER_TEMP "previous-$from"
+          gh release download "v$from" --repo $env:GITHUB_REPOSITORY --pattern '*Setup*.exe' --dir $old
+          if ($LASTEXITCODE -ne 0) { throw "Could not download $from" }
+          Start-App (Install-Setup (Get-ChildItem $old -Filter '*.exe').FullName $from)
+          $org = Add-Record 'organizations' @{ name = 'Upgrade Org'; color = '#01696F' }
+          $dept = Add-Record 'departments' @{ name = 'Upgrade Dept'; organizationId = $org.id }
+          $project = Add-Record 'projects' @{ name = 'Upgrade Project'; color = '#01696F'; departmentIds = @($dept.id) }
+          Add-Record 'time-entries' @{ date = '2026-11-02'; minutes = 95; organizationId = $org.id; departmentIds = @($dept.id); projectId = $project.id; description = 'Upgrade entry' } | Out-Null
+          Start-Sleep -Seconds 2
+          $before = Get-Data
+          if ($before -notmatch 'Upgrade entry') { throw 'Test entry was not saved' }
+          Stop-App
+
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = Install-Setup (Get-ChildItem 'dist-electron' -Filter '*Setup*.exe' | Select-Object -First 1).FullName $version
+          Start-App $exe
+          $after = Get-Data
+          $attack = Invoke-WebRequest "$base/api/organizations" -Method Post -Body 'name=Attack&color=red' -ContentType 'application/x-www-form-urlencoded' -Headers @{ Origin = 'https://evil.example' } -SkipHttpErrorCheck
+          Stop-App
+          if ($before -ne $after) { throw "Saved data changed during upgrade.`nBefore: $before`nAfter: $after" }
+          if ($attack.StatusCode -ne 403) { throw "Request from another website was not refused: $($attack.StatusCode)" }
+          $remove = Start-Process -FilePath (Join-Path (Split-Path $exe) 'Uninstall TimeTrack.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Uninstall failed with exit code $($remove.ExitCode)" }
+          Write-Host "PASS: upgrade from $from to $version kept saved data, and the installed app refuses other websites"
 
       - name: Attach installer to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
