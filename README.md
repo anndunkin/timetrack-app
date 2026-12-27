@@ -88,10 +88,11 @@ Releases are built automatically by the **Release Windows Installer** GitHub Act
    git push origin vX.Y.Z
    ```
    Replace `vX.Y.Z` in both commands with the version you are releasing. The workflow builds
-   the app and the Windows installer, uploads the installer as a build artifact, and attaches
+   the app and the Windows installer and attaches
    the `.exe` to the GitHub release for the tag.
-   You can also run it manually from the **Actions** tab via **workflow_dispatch** (this still
-   produces a build artifact, but does not create a Release).
+   You can also run it manually from the **Actions** tab via **workflow_dispatch** (this
+   produces a test installer that is kept for 1 day, but does not create a Release). Test
+   installers are deleted sooner if a newer one replaces them or a release is published.
 3. **For a SIGNED installer**, add two repository secrets (Settings → Secrets and variables →
    Actions):
    - `WINDOWS_CERT_BASE64` — your code-signing certificate (`.pfx`) encoded as base64, e.g.
