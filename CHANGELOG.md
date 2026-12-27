@@ -4,6 +4,14 @@ All notable changes to TimeTrack are documented here.
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-27
+
+### Security
+- Updated Electron from 43.x to 45.8.2. Support for Electron 43 is scheduled to end on January 4, 2027.
+- Patched Electron Builder's packaging dependencies: `minimatch` 11.0.13, `tar` 8.1.8, `cross-spawn` 7.1.2 and `semver` 7.8.6.
+- Updated the bundled app's Vite, `es-toolkit` 1.53.1 and `postcss-selector-parser` 6.1.6.
+- Updated the pinned setup-node and release-publishing GitHub Actions.
+
 ## [1.5.2] - 2026-11-29
 
 ### Changed
