@@ -4,13 +4,13 @@ A Windows desktop time-tracking application built with Electron, Express, and Re
 
 Download the Windows x64 installer from the [latest TimeTrack release](https://github.com/anndunkin/timetrack-app/releases/latest). Run the installer to install or update TimeTrack. Your existing database stays in place.
 
-**Current release: v1.5.4**
+**Current release: v1.5.5**
 
 ---
 
 ## Dependency modernization (v1.3.4)
 
-- The desktop shell now uses Electron `45.8.2` (since v1.5.3) and electron-builder 26.
+- The desktop shell now uses Electron `45.8.3` (since v1.5.5) and electron-builder 26.
 - The bundled app now uses React 19, Vite 8, Tailwind CSS 4, TypeScript 7, Zod 4, Express 5.2, sql.js 1.14, and current Radix UI packages.
 - The React UI and build configuration were updated for the associated breaking changes; `npm run check` and `npm run build` in `app/` pass.
 - The root lockfile intentionally retains the security overrides `keyv@4.5.4` and `cacheable-request@7.0.4`.
@@ -64,7 +64,7 @@ npm run make
 The installer will be produced at:
 
 ```
-dist-electron\TimeTrack Setup 1.5.4.exe
+dist-electron\TimeTrack Setup 1.5.5.exe
 ```
 
 Double-click it to install on any Windows 10 / 11 x64 machine. The installer creates Desktop and Start Menu shortcuts.
@@ -123,7 +123,7 @@ To relocate quickly, copy the folder (excluding `node_modules` and `dist-electro
 
 ### Node.js version
 
-TimeTrack was developed and tested on **Node.js v24**. Electron 45.8.2 ships its own Node.js runtime, so the host Node version does not affect the installed app; it is used only by the build tooling.
+TimeTrack was developed and tested on **Node.js v24**. Electron 45.8.3 ships its own Node.js runtime, so the host Node version does not affect the installed app; it is used only by the build tooling.
 
 ### "index.js does not exist" / asar entry point error
 
@@ -360,6 +360,7 @@ npx electron scripts/test-desktop.cjs
 
 | Tag | Description |
 |-----|-------------|
+| v1.5.5 | Security update: Electron 45.8.3 and patched build tools; no feature changes |
 | v1.5.4 | Security fix: other websites can no longer send commands to the running app |
 | v1.5.3 | Security refresh: Electron 45, patched build tools and charting dependencies |
 | v1.5.2 | Security refresh: reporting dependencies, PDFKit 0.21.0, reproducible nested installs, and pinned CI actions |
