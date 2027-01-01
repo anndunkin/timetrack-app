@@ -4,6 +4,16 @@ All notable changes to TimeTrack are documented here.
 
 ## [Unreleased]
 
+## [1.5.5] - 2027-01-01
+
+### Security
+- Updated Electron from 45.8.2 to 45.8.3.
+- Patched packages used to build and package the app: `minimatch` 11.0.31, `tar` 8.2.3 and `js-yaml` 4.3.3.
+- The npm audit reports no known vulnerabilities.
+
+### Validation
+- The upgrade test now starts from 1.5.4.
+
 ## [1.5.4] - 2026-12-27
 
 ### Security

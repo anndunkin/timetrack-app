@@ -217,13 +217,13 @@ jobs:
           if (Test-Path $appExe.FullName) { throw 'Application executable remains after uninstall' }
           Write-Host 'PASS: installer install, application launch, and uninstall'
 
-      - name: Test that an upgrade from 1.5.3 keeps saved data
+      - name: Test that an upgrade from 1.5.4 keeps saved data
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $from = '1.5.3'
+          $from = '1.5.4'
           $base = 'http://127.0.0.1:5000'
           $uninstallKeys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
           function Get-Installed { @(Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'TimeTrack*' }) }
